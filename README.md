@@ -35,7 +35,7 @@ before it ships, [build from source](#development).
 The Odin binaries require SQLite 3.37 or newer on Linux and macOS
 (`libsqlite3-0` on Debian and Ubuntu). The Windows build includes SQLite.
 
-Linux and macOS (x86-64 or ARM64):
+Linux (x86-64 or ARM64) and macOS (Apple Silicon):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/39fold/poke/main/install.sh | bash
@@ -306,10 +306,10 @@ contains the SQLite bindings and schema.
 ## Releases
 
 [The release workflow](.github/workflows/release.yml) tests and builds on
-Linux and macOS (x86-64 and ARM64) and Windows (x86-64). A manual run without
-a tag uploads build artifacts. Pushing a `v*` tag or selecting an existing
-Odin release tag in a manual run publishes the five executables, release notes
-and `SHA256SUMS` after every build succeeds.
+Linux (x86-64 and ARM64), macOS (Apple Silicon), and Windows (x86-64).
+A manual run without a tag uploads build artifacts. Pushing a `v*` tag or
+selecting an existing Odin release tag in a manual run publishes the
+executables, release notes and `SHA256SUMS` after every build succeeds.
 
 ## Current boundary
 
