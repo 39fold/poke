@@ -6,6 +6,9 @@
 !/install.ps1
 !/src/
 !/src/*.odin
+!/src/brand/
+!/src/brand/mark.svg
+!/src/brand/mark.png
 !/.github/
 !/.github/workflows/
 !/.github/workflows/release.yml
