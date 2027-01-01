@@ -15,6 +15,15 @@ case "$(uname -m)" in
   *) echo "Error: Poke supports x86-64 and ARM64." >&2; exit 1 ;;
 esac
 
+# Rosetta reports x86_64 on Apple Silicon.
+if [[ "$os" == darwin && "$architecture" == x86_64 ]]; then
+  if [[ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" != 1 ]]; then
+    echo "Error: Prebuilt Poke binaries for macOS require Apple Silicon." >&2
+    exit 1
+  fi
+  architecture=aarch64
+fi
+
 if command -v sha256sum >/dev/null 2>&1; then
   checksum=(sha256sum)
 elif command -v shasum >/dev/null 2>&1; then
