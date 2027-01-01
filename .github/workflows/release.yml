@@ -67,9 +67,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          vcpkg install sqlite3:x64-windows-static-md
+          vcpkg install sqlite3:x64-windows-static
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "LIB=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static-md\lib;$env:LIB" >> $env:GITHUB_ENV
+          "LIB=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static\lib;$env:LIB" >> $env:GITHUB_ENV
 
       - name: Check, test and build ${{ matrix.asset }}
         shell: bash

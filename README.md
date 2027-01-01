@@ -284,7 +284,7 @@ The rewrite was tested with Odin `dev-2026-12-nightly:709b1cf`.
 
 - On Debian or Ubuntu, install `libsqlite3-dev` for builds and `libsqlite3-0` at runtime.
 - On macOS, use the system SQLite library and Xcode command line tools.
-- On Windows x64, install `sqlite3:x64-windows-static-md` with vcpkg and add
+- On Windows x64, install `sqlite3:x64-windows-static` with vcpkg and add
   its `lib` directory to the `LIB` environment variable.
 
 ```bash
