@@ -13,6 +13,10 @@ with system certificate verification.
 GitHub remains authoritative for issue metadata. Notes, task order, completion,
 and focus state remain in a local SQLite database.
 
+[Which updates belong on GitHub and which are just for me?](https://39fold.github.io/#poke)
+Follow a fictional issue from the first task to a progress update.
+[More projects from 39fold](https://39fold.github.io/#work)
+
 ## Features
 
 - Account-wide assigned-issue synchronization, optionally limited to one
