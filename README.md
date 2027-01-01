@@ -4,6 +4,10 @@ Poke is a local action layer for GitHub issues. It synchronizes issues assigned
 to the authenticated account, then lets you keep private notes and lightweight
 tasks under each issue without adding noise to the shared GitHub history.
 
+Poke is written in [Odin](https://odin-lang.org/docs/overview/). Its only external
+library is SQLite. HTTPS uses [Odin’s TLS package](https://pkg.odin-lang.org/core/crypto/tls/)
+with system certificate verification.
+
 GitHub remains authoritative for issue metadata. Notes, task order, completion,
 and focus state remain in a local SQLite database.
 
@@ -23,10 +27,18 @@ and focus state remain in a local SQLite database.
 
 ### 1. Install Poke
 
+The optional installers fetch the [latest published release](https://github.com/39fold/poke/releases/latest).
+They verify the executable against `SHA256SUMS`, run `--help`, and install
+or update Poke in your user account. To run the Odin code in this checkout
+before it ships, [build from source](#development).
+
+The Odin binaries require SQLite 3.37 or newer on Linux and macOS
+(`libsqlite3-0` on Debian and Ubuntu). The Windows build includes SQLite.
+
 Linux and macOS (x86-64 or ARM64):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ai-mindset/poke/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/39fold/poke/main/install.sh | bash
 export PATH="$HOME/.local/bin:$PATH"
 poke --help
 ```
@@ -34,16 +46,17 @@ poke --help
 Windows x86-64 (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/ai-mindset/poke/main/install.ps1 | iex
+Invoke-RestMethod https://raw.githubusercontent.com/39fold/poke/main/install.ps1 | Invoke-Expression
 poke --help
 ```
 
-The installers download the executable from the latest GitHub release. Deno is
-not required. They verify the executable against the release's `SHA256SUMS`
-before installing it. If you prefer not to pipe a script into a shell, download
-and inspect the installer first, or download the matching executable and
-`SHA256SUMS` directly from the
-[latest release](https://github.com/ai-mindset/poke/releases/latest).
+For a manual install, download the executable for your system and
+`SHA256SUMS` from the [same release](https://github.com/39fold/poke/releases/latest).
+Compare the file's SHA-256 hash with the entry for its exact filename using
+`sha256sum` on Linux, `shasum -a 256` on macOS, or `Get-FileHash -Algorithm SHA256`
+on Windows. If they match, rename the file to `poke` (`poke.exe` on Windows)
+and place it in a directory on your `PATH`. On Linux and macOS, make it
+executable with `chmod +x poke` before running it.
 
 ### 2. Create a GitHub token
 
@@ -137,12 +150,13 @@ $secureToken = $null
 ```
 
 Avoid saving the PAT in `.env`, shell-profile, or PowerShell-profile files.
-Legacy Poke plaintext token files are still read for compatibility, but emit a
-warning.
+Poke reads only `GITHUB_TOKEN` from the environment for authentication. If you
+used a legacy plaintext token file, move the token to your keychain.
 
 ### 4. Start working
 
-The first synchronization fetches open issues assigned to your GitHub account:
+Synchronization fetches both open and closed assigned issues. `poke issues`
+shows current open issues by default.
 
 ```bash
 # Linux with Secret Service
@@ -152,7 +166,8 @@ GITHUB_TOKEN="$(secret-tool lookup application poke host github.com)" poke sync
 poke sync
 ```
 
-Limit a synchronization to one organization when desired:
+Use `poke ORG` to sync and list one organization's open issues. To sync without
+listing them, run
 
 ```bash
 poke sync --org example-org
@@ -192,12 +207,19 @@ poke note set owner/repository#42 "Waiting for staging credentials"
 poke note show owner/repository#42
 ```
 
+Place `--db PATH` before the issue or task ID when writing a note or title.
+Poke treats the remaining words as text, including words like `--help`.
+Quote a multiline note as one argument to preserve indentation and trailing
+newlines. Poke rejects blank notes and trims surrounding whitespace from
+task titles. A task title must contain a printable character other than a
+space. Poke displays issue and task titles on one line, replacing runs
+of control characters and line breaks with spaces.
 Run `poke help` for the complete command summary.
 
 ## Troubleshooting
 
-- `No items found` means the query found no open issues assigned to the
-  authenticated user. Try `poke sync` without `--org`.
+- `No matching cached issues.` means no cached issues matched your filters.
+  Try `poke sync` without `--org`.
 - Private repositories missing from results usually mean the organization has
   not approved the token, SSO authorization is incomplete, or the token's
   repository selection is too narrow.
@@ -206,76 +228,88 @@ Run `poke help` for the complete command summary.
   `PATH`.
 - Use `poke issues --all --stale` to inspect cached issues that closed, became
   unassigned, or became inaccessible. Local notes and tasks are retained.
+- For a GitHub rate limit, Poke uses the later of the applicable retry and
+  reset times, or one minute if neither is available. It retries once for
+  waits of up to a minute. For longer waits it reports when to retry and exits.
+- Incomplete output causes a nonzero exit. If Poke says the change was saved,
+  check the result before repeating the command.
+- Poke gives SQLite a two-second busy timeout. If the database stays locked,
+  retry after the other writer finishes.
 
 ## Local data
 
 The default database is:
 
-- Linux/macOS: `$XDG_DATA_HOME/poke/poke.db`, or
-  `~/.local/share/poke/poke.db`
+- Linux/macOS: `$XDG_DATA_HOME/poke/poke.db` when `XDG_DATA_HOME` is absolute,
+  otherwise `~/.local/share/poke/poke.db`
 - Windows: `%LOCALAPPDATA%\poke\poke.db`
 
-Override it with `POKE_DB_PATH` or `--db PATH`. The database is private only
-to the extent that the operating system account and disk are protected; it is
-not encrypted by Poke.
+Override it with `POKE_DB_PATH` or `--db PATH`. Use a filesystem path.
+Poke rejects SQLite `file:` URIs. On Linux and macOS, Poke creates
+new database files with mode `0600` and new directories with mode `0700`.
+Existing permissions are unchanged. Windows uses inherited permissions.
+Poke does not encrypt the database.
 
-Each cached issue is keyed by the authenticated GitHub account and GitHub's
-global node ID. A complete synchronization marks missing issues stale rather
-than deleting them, preserving all local notes and tasks. If GitHub reports a
-partial search result, Poke does not mark unseen issues stale.
+Offline commands use the account from the last successful sync. Each cached
+issue is keyed by that account and GitHub's global node ID. Before updating
+the cache, Poke checks each issue's URL, state, assignees and, when specified,
+organization. A mismatch cancels the sync.
+
+If two syncs overlap on the same database, the first to finish keeps its
+changes. The other exits without overwriting them. You can still edit notes
+and tasks while Poke fetches issues.
+
+A complete sync marks missing issues stale and preserves their notes and tasks.
+A partial search leaves missing issues alone. Poke treats searches as partial
+when totals change between pages, identical issues repeat, or counts disagree.
+If two results share a GitHub node ID but disagree on issue data, Poke cancels
+the sync and leaves the cache unchanged.
+
+If a new issue takes over an existing reference, the old issue keeps its notes
+and tasks under a local reference such as `owner/repo@41#42`. Copy the exact
+reference from `poke issues --all --stale` to use with `poke show`. Poke builds
+GitHub links from the repository and issue number. It hides links for archived
+references because the old URL may now point to a different issue.
+
+Poke upgrades recognized older databases automatically and rejects unrelated
+databases and unsupported schema versions. If existing references differ only
+in capitalization, Poke preserves each under a distinct stale reference.
+Run `poke sync` to restore the current GitHub reference.
 
 ## Development
 
-```bash
-deno task dev -- help
-deno task test
-deno task check
-```
+Install a recent [Odin nightly](https://odin-lang.org/docs/nightly/) with
+`core:crypto/tls` and SQLite 3.37 or newer for [STRICT tables](https://sqlite.org/stricttables.html).
+The rewrite was tested with Odin `dev-2026-12-nightly:709b1cf`.
 
-Package a self-contained QuickJS executable for the current platform (requires
-Deno 2.9.5 or newer):
+- On Debian or Ubuntu, install `libsqlite3-dev` for builds and `libsqlite3-0` at runtime.
+- On macOS, use the system SQLite library and Xcode command line tools.
+- On Windows x64, install `sqlite3:x64-windows-static-md` with vcpkg and add
+  its `lib` directory to the `LIB` environment variable.
 
 ```bash
-deno task build:current
+mkdir -p dist
+odin check src -vet -strict-style
+odin test src -vet -strict-style
+odin build src -o:speed -out:dist/poke
 ./dist/poke --help
 ```
 
-QuickJS substantially reduces executable size and startup overhead, but the
-backend is experimental and Deno warns that it does not receive the same
-security updates as V8. Build the larger V8 variant when that tradeoff is not
-acceptable:
+Use `-out:dist/poke.exe` on Windows. Tests use local fixtures and temporary
+databases. They need no GitHub credentials or network access.
 
-```bash
-deno task build:current:v8
-./dist/poke-v8 --help
-```
-
-Cross-compile all five release targets with QuickJS:
-
-```bash
-deno task build
-```
-
-This produces Linux x86-64/ARM64, macOS x86-64/ARM64, and Windows x86-64
-executables in `dist/`. Deno supports cross-compiling these targets from any
-host.
+The `src` directory is one Odin package. `args.odin`, `cli.odin` and
+`views.odin` handle the command line. `github.odin` and `http.odin` fetch
+assigned issues. `store.odin` handles the local workspace, and `sqlite.odin`
+contains the SQLite bindings and schema.
 
 ## Releases
 
-[`release.yml`](.github/workflows/release.yml) runs checks and builds each
-supported target independently with Deno 2.9.5. A manual workflow run makes the
-executables available as workflow artifacts. Supplying an existing `v*` tag in
-the manual run publishes that tag, which provides a recovery path if its push
-event was missed. Pushing a `v*` tag also creates a GitHub release containing all
-five executables, generated release notes, and `SHA256SUMS`; the release is
-created only after every build succeeds.
-
-The source is split into:
-
-- `src/github.ts`: read-only GitHub API client and pagination
-- `src/store.ts`: SQLite schema, migrations, and local operations
-- `src/cli.ts`: command parsing and presentation
-- `src/models.ts`: shared domain types and issue-reference parsing
+[The release workflow](.github/workflows/release.yml) tests and builds on
+Linux and macOS (x86-64 and ARM64) and Windows (x86-64). A manual run without
+a tag uploads build artifacts. Pushing a `v*` tag or selecting an existing
+Odin release tag in a manual run publishes the five executables, release notes
+and `SHA256SUMS` after every build succeeds.
 
 ## Current boundary
 

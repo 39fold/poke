@@ -32,48 +32,53 @@ jobs:
           esac
           git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}"
 
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: 2.9.5
-
-      - name: Check source
-        run: deno task check
-
   build:
     needs: check
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - task: build:linux
+          - runner: ubuntu-24.04
             asset: poke-linux-x86_64
-            smoke_test: true
-          - task: build:linux-arm
+          - runner: ubuntu-24.04-arm
             asset: poke-linux-aarch64
-          - task: build:mac
+          - runner: macos-15-intel
             asset: poke-darwin-x86_64
-          - task: build:mac-arm
+          - runner: macos-15
             asset: poke-darwin-aarch64
-          - task: build:windows
+          - runner: windows-latest
             asset: poke-windows-x86_64.exe
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.release_tag || github.ref }}
 
-      - uses: denoland/setup-deno@v2
+      - uses: laytan/setup-odin@v2
         with:
-          deno-version: 2.9.5
+          release: nightly
+          token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build ${{ matrix.asset }}
+      - name: Install SQLite development headers and library
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
+      - name: Install static SQLite
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          vcpkg install sqlite3:x64-windows-static-md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "LIB=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static-md\lib;$env:LIB" >> $env:GITHUB_ENV
+
+      - name: Check, test and build ${{ matrix.asset }}
+        shell: bash
         run: |
           mkdir -p dist
-          deno task ${{ matrix.task }}
-
-      - name: Smoke test Linux executable
-        if: matrix.smoke_test
-        run: dist/poke-linux-x86_64 --help
+          odin check src -vet -strict-style
+          odin test src -vet -strict-style
+          odin build src -o:speed -out:dist/${{ matrix.asset }}
+          ./dist/${{ matrix.asset }} --help
 
       - name: Upload ${{ matrix.asset }}
         uses: actions/upload-artifact@v7
