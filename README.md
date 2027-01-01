@@ -1,5 +1,7 @@
 # Poke
 
+<img src="src/brand/mark.svg" width="112" height="112" alt="" />
+
 Poke is a local action layer for GitHub issues. It synchronizes issues assigned
 to the authenticated account, then lets you keep private notes and lightweight
 tasks under each issue without adding noise to the shared GitHub history.
