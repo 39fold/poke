@@ -1,87 +1,78 @@
-Set-StrictMode -Version Latest
-$ErrorActionPreference = "Stop"
+# Keep variables and preferences local even when invoked with Invoke-Expression.
+& {
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = "Stop"
 
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
+        [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Runtime.InteropServices.Architecture]::X64) {
+        throw "This installer requires Windows x86-64."
+    }
 
-$osArchitecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
-if ($osArchitecture -ne [Runtime.InteropServices.Architecture]::X64) {
-    throw "Unsupported Windows architecture: $osArchitecture. Poke currently provides Windows x86-64 executables."
-}
+    $binaryName = "poke-windows-x86_64.exe"
+    $installDirectory = Join-Path $HOME ".local\bin"
+    $installedPath = Join-Path $installDirectory "poke.exe"
+    $releaseBaseUrl = "https://github.com/39fold/poke/releases/latest/download"
 
-$binaryName = "poke-windows-x86_64.exe"
-$installDirectory = Join-Path $HOME ".local\bin"
-$installedPath = Join-Path $installDirectory "poke.exe"
-$releaseBaseUrl = "https://github.com/ai-mindset/poke/releases/latest/download"
-$temporaryDirectory = Join-Path ([IO.Path]::GetTempPath()) ("poke-install-" + [Guid]::NewGuid())
-$temporaryInstallPath = $null
-
-New-Item -ItemType Directory -Path $temporaryDirectory | Out-Null
-
-try {
+    # Keep the verified executable on the same volume for File.Replace.
+    $temporaryDirectory = Join-Path $installDirectory (".poke-install-" + [Guid]::NewGuid())
     $binaryPath = Join-Path $temporaryDirectory $binaryName
     $checksumsPath = Join-Path $temporaryDirectory "SHA256SUMS"
+    $previousProtocol = [Net.ServicePointManager]::SecurityProtocol
+    [IO.Directory]::CreateDirectory($temporaryDirectory) | Out-Null
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = $previousProtocol -bor [Net.SecurityProtocolType]::Tls12
+        Write-Host "Installing Poke for windows-x86_64..."
+        Invoke-WebRequest -UseBasicParsing -Uri "$releaseBaseUrl/SHA256SUMS" -OutFile $checksumsPath
+        $asset = [Regex]::Escape($binaryName)
+        $entries = @(Get-Content -LiteralPath $checksumsPath | Where-Object {
+            $_ -cmatch "^\S+\s+\*?$asset(\s|$)"
+        })
+        if ($entries.Count -ne 1 -or $entries[0] -cnotmatch "^([0-9a-fA-F]{64})\s+\*?$asset\s*$") {
+            throw "Expected one valid SHA256SUMS entry for $binaryName."
+        }
+        $expectedHash = $Matches[1]
 
-    Write-Host "Installing Poke for windows-x86_64..."
-    Invoke-WebRequest -UseBasicParsing -Uri "$releaseBaseUrl/$binaryName" -OutFile $binaryPath
-    Invoke-WebRequest -UseBasicParsing -Uri "$releaseBaseUrl/SHA256SUMS" -OutFile $checksumsPath
+        Invoke-WebRequest -UseBasicParsing -Uri "$releaseBaseUrl/$binaryName" -OutFile $binaryPath
+        $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $binaryPath).Hash
+        if ($actualHash -ine $expectedHash) {
+            throw "Checksum verification failed for $binaryName."
+        }
 
-    $escapedBinaryName = [Regex]::Escape($binaryName)
-    $checksumPattern = "^([0-9a-fA-F]{64})\s+\*?$escapedBinaryName$"
-    $checksumLine = Get-Content $checksumsPath | Where-Object {
-        [Regex]::IsMatch($_, $checksumPattern)
-    } | Select-Object -First 1
-
-    if (-not $checksumLine) {
-        throw "SHA256SUMS has no valid entry for $binaryName"
+        & $binaryPath --help *> $null
+        if ($LASTEXITCODE -ne 0) {
+            throw "The downloaded executable failed its smoke test."
+        }
+        if ([IO.Directory]::Exists($installedPath)) {
+            throw "$installedPath is a directory."
+        }
+        if ([IO.File]::Exists($installedPath)) {
+            # PowerShell converts $null to an empty string for a string parameter.
+            [IO.File]::Replace($binaryPath, $installedPath, [System.Management.Automation.Language.NullString]::Value)
+        }
+        else {
+            [IO.File]::Move($binaryPath, $installedPath)
+        }
+    }
+    finally {
+        [Net.ServicePointManager]::SecurityProtocol = $previousProtocol
+        Remove-Item -LiteralPath $temporaryDirectory -Recurse -Force
     }
 
-    $expectedHash = [Regex]::Match($checksumLine, $checksumPattern).Groups[1].Value
-    $actualHash = (Get-FileHash -Algorithm SHA256 -Path $binaryPath).Hash
-    if ($actualHash -ine $expectedHash) {
-        throw "Checksum verification failed for $binaryName"
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if (($userPath -split ";") -notcontains $installDirectory) {
+        $newUserPath = if ([String]::IsNullOrWhiteSpace($userPath)) {
+            $installDirectory
+        }
+        else {
+            "$userPath;$installDirectory"
+        }
+        [Environment]::SetEnvironmentVariable("Path", $newUserPath, "User")
     }
 
-    & $binaryPath --help *> $null
-    if ($LASTEXITCODE -ne 0) {
-        throw "The downloaded executable failed its smoke test"
+    if (($env:Path -split ";") -notcontains $installDirectory) {
+        $env:Path = "$installDirectory;$env:Path"
     }
 
-    New-Item -ItemType Directory -Force -Path $installDirectory | Out-Null
-    $temporaryInstallPath = Join-Path $installDirectory (".poke-install-" + [Guid]::NewGuid() + ".exe")
-    Copy-Item -Path $binaryPath -Destination $temporaryInstallPath
-    if (Test-Path $installedPath) {
-        [IO.File]::Replace($temporaryInstallPath, $installedPath, $null)
-    }
-    else {
-        [IO.File]::Move($temporaryInstallPath, $installedPath)
-    }
-    $temporaryInstallPath = $null
+    Write-Host "Poke installed to $installedPath"
+    Write-Host "Run 'poke --help' to get started."
 }
-finally {
-    if ($temporaryInstallPath -and (Test-Path $temporaryInstallPath)) {
-        Remove-Item -Force $temporaryInstallPath
-    }
-    if (Test-Path $temporaryDirectory) {
-        Remove-Item -Recurse -Force $temporaryDirectory
-    }
-}
-
-$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-$userPathEntries = @($userPath -split ";" | Where-Object { $_ })
-if ($userPathEntries -notcontains $installDirectory) {
-    $newUserPath = if ([String]::IsNullOrWhiteSpace($userPath)) {
-        $installDirectory
-    }
-    else {
-        "$userPath;$installDirectory"
-    }
-    [Environment]::SetEnvironmentVariable("Path", $newUserPath, "User")
-}
-
-$processPathEntries = @($env:Path -split ";" | Where-Object { $_ })
-if ($processPathEntries -notcontains $installDirectory) {
-    $env:Path = "$installDirectory;$env:Path"
-}
-
-Write-Host "Poke installed to $installedPath"
-Write-Host "Run 'poke --help' to get started."

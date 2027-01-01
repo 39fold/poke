@@ -1,2 +1,15 @@
-.git
-dist/*
+*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/install.sh
+!/install.ps1
+!/src/
+!/src/*.odin
+!/.github/
+!/.github/workflows/
+!/.github/workflows/release.yml
+!/.github/workflows/cleanup-releases.yml
+
+AGENTS.md
+odin_book_1_10.html
